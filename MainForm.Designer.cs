@@ -41,6 +41,7 @@ partial class MainForm
         labelScanColorMode = new Label();
         comboBoxScanColorMode = new ComboBox();
         checkBoxOptimizeForScanned = new CheckBox();
+        checkBoxWhitenScanBackground = new CheckBox();
         labelQualityValue = new Label();
         trackBarImageQuality = new TrackBar();
         labelImageQuality = new Label();
@@ -171,6 +172,7 @@ partial class MainForm
         // 
         groupBoxCompressionSettings.Controls.Add(labelScanColorMode);
         groupBoxCompressionSettings.Controls.Add(comboBoxScanColorMode);
+        groupBoxCompressionSettings.Controls.Add(checkBoxWhitenScanBackground);
         groupBoxCompressionSettings.Controls.Add(checkBoxOptimizeForScanned);
         groupBoxCompressionSettings.Controls.Add(labelQualityValue);
         groupBoxCompressionSettings.Controls.Add(trackBarImageQuality);
@@ -216,6 +218,18 @@ partial class MainForm
         checkBoxOptimizeForScanned.UseVisualStyleBackColor = true;
         checkBoxOptimizeForScanned.CheckedChanged += checkBoxOptimizeForScanned_CheckedChanged;
         // 
+        // checkBoxWhitenScanBackground
+        // 
+        checkBoxWhitenScanBackground.AutoSize = true;
+        checkBoxWhitenScanBackground.Checked = true;
+        checkBoxWhitenScanBackground.CheckState = CheckState.Checked;
+        checkBoxWhitenScanBackground.Location = new Point(175, 145);
+        checkBoxWhitenScanBackground.Name = "checkBoxWhitenScanBackground";
+        checkBoxWhitenScanBackground.Size = new Size(145, 19);
+        checkBoxWhitenScanBackground.TabIndex = 8;
+        checkBoxWhitenScanBackground.Text = "Tẩy nền giấy (MRC)";
+        checkBoxWhitenScanBackground.UseVisualStyleBackColor = true;
+        // 
         // labelQualityValue
         // 
         labelQualityValue.AutoSize = true;
@@ -258,7 +272,7 @@ partial class MainForm
         // 
         comboBoxCompressionType.DropDownStyle = ComboBoxStyle.DropDownList;
         comboBoxCompressionType.FormattingEnabled = true;
-        comboBoxCompressionType.Items.AddRange(new object[] { "Tự động (Tốt nhất)", "Scan - Siêu nén (JBIG2 / Đen trắng)", "Scan - Cân bằng (Dấu đỏ & chữ ký)", "Scan - Chất lượng cao (200 DPI)", "Lossless tối ưu (mutool + qpdf)", "Hybrid (mutool + Ghostscript + qpdf)", "Screen (Thấp nhất)", "Ebook (Thấp)", "Printer (Cao)", "Prepress (Cao nhất)", "Mặc định" });
+        comboBoxCompressionType.Items.AddRange(new object[] { "Tự động (Tốt nhất)", "Scan - Siêu nén (JBIG2 / Đen trắng)", "Scan - Cân bằng (Dấu đỏ & chữ ký)", "Scan - MRC Tách lớp (JBIG2 + JPEG2000)", "Scan - Chất lượng cao (200 DPI)", "Lossless tối ưu (mutool + qpdf)", "Hybrid (mutool + Ghostscript + qpdf)", "Screen (Thấp nhất)", "Ebook (Thấp)", "Printer (Cao)", "Prepress (Cao nhất)", "Mặc định" });
         comboBoxCompressionType.Location = new Point(15, 40);
         comboBoxCompressionType.Name = "comboBoxCompressionType";
         comboBoxCompressionType.Size = new Size(330, 23);
@@ -605,6 +619,7 @@ partial class MainForm
     private System.Windows.Forms.TrackBar trackBarImageQuality;
     private System.Windows.Forms.Label labelQualityValue;
     private System.Windows.Forms.CheckBox checkBoxOptimizeForScanned;
+    private System.Windows.Forms.CheckBox checkBoxWhitenScanBackground;
     private System.Windows.Forms.Label labelScanColorMode;
     private System.Windows.Forms.ComboBox comboBoxScanColorMode;
     private System.Windows.Forms.ProgressBar progressBar;

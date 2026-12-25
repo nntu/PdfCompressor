@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Linq;
+using PdfCompressor.Services;
 
 namespace PdfCompressor;
 
@@ -21,6 +22,7 @@ public partial class MainForm : Form
     private const string CompressionTypeAuto = "Tự động (Tốt nhất)";
     private const string CompressionTypeScanSuper = "Scan - Siêu nén (JBIG2 / Đen trắng)";
     private const string CompressionTypeScanBalanced = "Scan - Cân bằng (Dấu đỏ & chữ ký)";
+    private const string CompressionTypeScanMrcJ2k = "Scan - MRC Tách lớp (JBIG2 + JPEG2000)";
     private const string CompressionTypeScanHighQuality = "Scan - Chất lượng cao (200 DPI)";
 
     private const string ScanColorAuto = "Tự động (Auto)";
@@ -81,6 +83,7 @@ public partial class MainForm : Form
         bool enabled = checkBoxOptimizeForScanned.Checked;
         labelScanColorMode.Enabled = enabled;
         comboBoxScanColorMode.Enabled = enabled;
+        checkBoxWhitenScanBackground.Enabled = enabled;
     }
 
     private void comboBoxCompressionType_SelectedIndexChanged(object sender, EventArgs e)
@@ -89,12 +92,14 @@ public partial class MainForm : Form
         if (selected == CompressionTypeScanSuper)
         {
             checkBoxOptimizeForScanned.Checked = true;
+            checkBoxWhitenScanBackground.Checked = true;
             trackBarImageQuality.Value = 60;
             comboBoxScanColorMode.SelectedIndex = 3; // Monochrome
         }
-        else if (selected == CompressionTypeScanBalanced)
+        else if (selected == CompressionTypeScanBalanced || selected == CompressionTypeScanMrcJ2k)
         {
             checkBoxOptimizeForScanned.Checked = true;
+            checkBoxWhitenScanBackground.Checked = true;
             trackBarImageQuality.Value = 75;
             comboBoxScanColorMode.SelectedIndex = 0; // Auto
         }
@@ -288,6 +293,7 @@ public partial class MainForm : Form
             ScanColorMode = comboBoxScanColorMode.SelectedItem?.ToString() ?? ScanColorAuto,
             ImageQuality = trackBarImageQuality.Value,
             OptimizeForScanned = checkBoxOptimizeForScanned.Checked,
+            WhitenScanBackground = checkBoxWhitenScanBackground.Checked,
             EnableSplitting = checkBoxEnableSplitting.Checked,
             MaxSplitSizeMB = 5
         };
@@ -310,6 +316,7 @@ public partial class MainForm : Form
         compressFileButton.Enabled = false;
         comboBoxCompressionType.Enabled = false;
         comboBoxScanColorMode.Enabled = false;
+        checkBoxWhitenScanBackground.Enabled = false;
         trackBarImageQuality.Enabled = false;
         progressBar.Visible = true;
         progressBar.Value = 0;
@@ -329,6 +336,7 @@ public partial class MainForm : Form
         public string ScanColorMode { get; set; } = "";
         public int ImageQuality { get; set; } = 75;
         public bool OptimizeForScanned { get; set; } = false;
+        public bool WhitenScanBackground { get; set; } = true;
         public bool EnableSplitting { get; set; } = false;
         public int MaxSplitSizeMB { get; set; } = 5;
         public string DocumentType { get; set; } = "";
@@ -368,6 +376,7 @@ public partial class MainForm : Form
 
             bool isScanPreset = compressionType == CompressionTypeScanSuper ||
                                 compressionType == CompressionTypeScanBalanced ||
+                                compressionType == CompressionTypeScanMrcJ2k ||
                                 compressionType == CompressionTypeScanHighQuality;
 
             bool isScannedDoc = string.Equals(documentType, "Scanned Document", StringComparison.OrdinalIgnoreCase) || optimizeForScanned || isScanPreset;
@@ -404,7 +413,7 @@ public partial class MainForm : Form
 
             if (isScanPreset)
             {
-                optimalSettings = GetOptimalSettings(documentType, imageQuality, compressionType, scanColorMode, hasColor);
+                optimalSettings = GetOptimalSettings(documentType, imageQuality, compressionType, scanColorMode, hasColor, settings.WhitenScanBackground);
                 bestSetting = compressionType;
                 LogMessage($"Hồ sơ nén scan: {compressionType} (DPI: {optimalSettings.ColorImageResolution}, Bicubic, JPEG-Q: {optimalSettings.JpegQuality}%, Chuyển xám: {optimalSettings.ConvertToGray})");
 
@@ -452,7 +461,7 @@ public partial class MainForm : Form
 
                 if (proposed == CompressionTypeScanSuper || proposed == CompressionTypeScanBalanced)
                 {
-                    optimalSettings = GetOptimalSettings(documentType, imageQuality, proposed, scanColorMode, hasColor);
+                    optimalSettings = GetOptimalSettings(documentType, imageQuality, proposed, scanColorMode, hasColor, settings.WhitenScanBackground);
                     bestSetting = proposed;
                     if (toolsAvailable)
                     {
@@ -669,42 +678,44 @@ public partial class MainForm : Form
                 }
             }
 
-            // After compression: if file is still large, suggest splitting (instead of auto-splitting)
+            // After compression: auto-split if user enabled splitting, otherwise suggest if > 10MB
             bool didSplit = false;
             const long MB = 1024L * 1024L;
 
-            // "Cao" threshold:
-            // - If user enabled splitting, use their limit as the threshold
-            // - Otherwise use a sensible default threshold (20MB)
-            int suggestThresholdMB = enableSplitting ? maxSplitSizeMB : 20;
-
-            // Split part size:
-            // - If user enabled splitting, split into that size
-            // - Otherwise default to 5MB parts
+            int suggestThresholdMB = enableSplitting ? maxSplitSizeMB : 10;
             int splitPartSizeMB = enableSplitting ? maxSplitSizeMB : 5;
 
             if (compressedSize > suggestThresholdMB * MB)
             {
-                LogMessage($"File sau nén vẫn lớn ({FormatFileSize(compressedSize)}). Gợi ý chia file thành các phần ~{splitPartSizeMB}MB.");
-
-                DialogResult splitResult = DialogResult.No;
-                if (!InvokeOnUi(() =>
+                if (enableSplitting)
                 {
-                    splitResult = MessageBox.Show(
-                        $"File sau nén vẫn còn lớn.\n\nKích thước: {FormatFileSize(compressedSize)}\nNgưỡng gợi ý: {suggestThresholdMB}MB\n\nBạn có muốn chia file thành các phần khoảng {splitPartSizeMB}MB không?",
-                        "Gợi ý chia file",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Question);
-                }))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-
-                if (splitResult == DialogResult.Yes)
-                {
-                    LogMessage($"Người dùng chọn chia file. Đang chia nhỏ (tối đa ~{splitPartSizeMB}MB/phần)...");
+                    LogMessage($"File sau nén ({FormatFileSize(compressedSize)}) vượt giới hạn {maxSplitSizeMB}MB. Tự động chia nhỏ (tối đa ~{splitPartSizeMB}MB/phần)...");
                     SplitPdfFile(outputPath, splitPartSizeMB * MB, cancellationToken);
                     didSplit = true;
+                }
+                else
+                {
+                    LogMessage($"File sau nén vẫn lớn ({FormatFileSize(compressedSize)} > {suggestThresholdMB}MB). Gợi ý chia file thành các phần ~{splitPartSizeMB}MB.");
+
+                    DialogResult splitResult = DialogResult.No;
+                    if (!InvokeOnUi(() =>
+                    {
+                        splitResult = MessageBox.Show(
+                            $"File sau nén vẫn còn lớn.\n\nKích thước: {FormatFileSize(compressedSize)}\nNgưỡng gợi ý: {suggestThresholdMB}MB\n\nBạn có muốn chia file thành các phần khoảng {splitPartSizeMB}MB không?",
+                            "Gợi ý chia file",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Question);
+                    }))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
+                    if (splitResult == DialogResult.Yes)
+                    {
+                        LogMessage($"Người dùng chọn chia file. Đang chia nhỏ (tối đa ~{splitPartSizeMB}MB/phần)...");
+                        SplitPdfFile(outputPath, splitPartSizeMB * MB, cancellationToken);
+                        didSplit = true;
+                    }
                 }
             }
 
@@ -764,6 +775,7 @@ public partial class MainForm : Form
                 compressFileButton.Enabled = true;
                 comboBoxCompressionType.Enabled = true;
                 comboBoxScanColorMode.Enabled = checkBoxOptimizeForScanned.Checked;
+                checkBoxWhitenScanBackground.Enabled = checkBoxOptimizeForScanned.Checked;
                 trackBarImageQuality.Enabled = true;
                 progressBar.Visible = false;
             });
@@ -961,6 +973,49 @@ public partial class MainForm : Form
         CompressionSettings optimalSettings,
         CancellationToken cancellationToken)
     {
+        if (optimalSettings.UseMrcEngine && System.IO.File.Exists(mutoolPath) && System.IO.File.Exists(qpdfPath))
+        {
+            string tmpMrcOut = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{Guid.NewGuid():N}.mrc.pdf");
+            try
+            {
+                var tools = new PdfToolsService();
+                var engine = new ScanCompressionEngine(tools);
+                var mrcOptions = new ScanPipelineOptions(
+                    RenderDpi: optimalSettings.MrcRenderDpi,
+                    ForceMonochrome: optimalSettings.ConvertToGray && optimalSettings.MrcForceMono,
+                    WhitenBackground: optimalSettings.WhitenBackground,
+                    BackgroundDpi: optimalSettings.MrcBackgroundDpi,
+                    BackgroundJpegQuality: optimalSettings.JpegQuality,
+                    UseJpeg2000ForColor: optimalSettings.UseJpeg2000
+                );
+
+                LogMessage("Đang chạy bộ nén scan nâng cao (MRC / JBIG2 + tẩy nền)...");
+                engine.CompressScannedPdf(inputPath, tmpMrcOut, mrcOptions, UpdateProgress, LogMessage, cancellationToken);
+
+                long inputSize = GetFileSize(inputPath);
+                long mrcSize = GetFileSize(tmpMrcOut);
+
+                if (mrcSize > 0 && mrcSize < inputSize)
+                {
+                    System.IO.File.Copy(tmpMrcOut, outputPath, true);
+                    UpdateProgress(95);
+                    LogMessage($"Hoàn tất quy trình MRC/JBIG2: {FormatFileSize(inputSize)} -> {FormatFileSize(mrcSize)}.");
+                    return;
+                }
+
+                LogMessage("Kết quả MRC chưa tối ưu hơn bản gốc, chuyển sang phương án dự phòng Ghostscript + mutool + qpdf...");
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                LogMessage($"MRC engine gặp lỗi ({ex.Message}), tự động chuyển sang Ghostscript + mutool + qpdf...");
+            }
+            finally
+            {
+                try { if (System.IO.File.Exists(tmpMrcOut)) System.IO.File.Delete(tmpMrcOut); } catch { }
+            }
+        }
+
         string tmpGsOut = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{Guid.NewGuid():N}.gs.pdf");
         string tmpMutoolOut = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{Guid.NewGuid():N}.mutool.pdf");
 
@@ -1352,27 +1407,33 @@ public partial class MainForm : Form
         int imageQuality,
         string compressionType = "",
         string scanColorMode = "",
-        bool hasColorImages = true)
+        bool hasColorImages = true,
+        bool whitenBackground = true)
     {
         bool isScanSuper = compressionType == CompressionTypeScanSuper;
         bool isScanBalanced = compressionType == CompressionTypeScanBalanced;
+        bool isScanMrcJ2k = compressionType == CompressionTypeScanMrcJ2k;
         bool isScanHigh = compressionType == CompressionTypeScanHighQuality;
-        bool isScanned = isScanSuper || isScanBalanced || isScanHigh || string.Equals(documentType, "Scanned Document", StringComparison.OrdinalIgnoreCase);
+        bool isScanned = isScanSuper || isScanBalanced || isScanMrcJ2k || isScanHigh || string.Equals(documentType, "Scanned Document", StringComparison.OrdinalIgnoreCase);
 
         if (isScanned)
         {
             bool convertToGray = false;
+            bool forceMono = false;
             if (scanColorMode == ScanColorMono || isScanSuper)
             {
                 convertToGray = true;
+                forceMono = true;
             }
             else if (scanColorMode == ScanColorGray)
             {
                 convertToGray = true;
+                forceMono = true;
             }
             else if (scanColorMode == ScanColorAuto && !hasColorImages)
             {
                 convertToGray = true;
+                forceMono = true;
             }
 
             int res = isScanHigh ? 180 : (isScanSuper ? 130 : 150);
@@ -1394,7 +1455,13 @@ public partial class MainForm : Form
                 DownsampleThreshold = 1.0,
                 PassThroughJPEGImages = false,
                 ConvertToGray = convertToGray,
-                UseJbig2 = true
+                UseJbig2 = true,
+                UseMrcEngine = isScanSuper || isScanBalanced || isScanMrcJ2k,
+                MrcForceMono = forceMono,
+                WhitenBackground = whitenBackground,
+                MrcRenderDpi = isScanSuper ? 250 : 240,
+                MrcBackgroundDpi = isScanMrcJ2k ? 90 : 100,
+                UseJpeg2000 = isScanMrcJ2k
             };
         }
 
@@ -1469,6 +1536,12 @@ public partial class MainForm : Form
         public string ColorConversionStrategy { get; set; } = "/sRGB";
         public bool ConvertToGray { get; set; } = false;
         public bool UseJbig2 { get; set; } = false;
+        public bool UseMrcEngine { get; set; } = false;
+        public bool MrcForceMono { get; set; } = false;
+        public bool WhitenBackground { get; set; } = true;
+        public int MrcRenderDpi { get; set; } = 240;
+        public int MrcBackgroundDpi { get; set; } = 100;
+        public bool UseJpeg2000 { get; set; } = false;
     }
 
 
@@ -1566,7 +1639,7 @@ public partial class MainForm : Form
             throw new InvalidDataException("File cần chia rỗng hoặc không tồn tại.");
         }
 
-        int pageCount = GetPdfPageCount(inputPath);
+        int pageCount = GetPdfPageCount(inputPath, cancellationToken);
         int pagesPerPart = Math.Max(1, (int)Math.Floor((double)pageCount * maxSplitSize / inputSize));
         int startPage = 1;
         int partNumber = 1;
@@ -1583,7 +1656,7 @@ public partial class MainForm : Form
                 var splitOutputPath = System.IO.Path.Combine(directory, $"{outputStem}.part{partNumber}.pdf");
                 createdParts.Add(splitOutputPath);
 
-                WritePdfPageRange(inputPath, splitOutputPath, startPage, endPage);
+                WritePdfPageRange(inputPath, splitOutputPath, startPage, endPage, cancellationToken);
                 long partSize = GetFileSize(splitOutputPath);
 
                 // Reduce the page range until the part fits. A single oversized page
@@ -1594,7 +1667,7 @@ public partial class MainForm : Form
                     int currentPages = endPage - startPage + 1;
                     int reducedPages = Math.Max(1, (int)Math.Floor(currentPages * (double)maxSplitSize / partSize));
                     endPage = startPage + Math.Min(currentPages - 1, reducedPages) - 1;
-                    WritePdfPageRange(inputPath, splitOutputPath, startPage, endPage);
+                    WritePdfPageRange(inputPath, splitOutputPath, startPage, endPage, cancellationToken);
                     partSize = GetFileSize(splitOutputPath);
                 }
 
@@ -1648,7 +1721,7 @@ public partial class MainForm : Form
         });
     }
 
-    private int GetPdfPageCount(string inputPath)
+    private int GetPdfPageCount(string inputPath, CancellationToken cancellationToken = default)
     {
         var qpdfPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Tools", "qpdf.exe");
         if (System.IO.File.Exists(qpdfPath))
@@ -1664,9 +1737,9 @@ public partial class MainForm : Form
             process.Start();
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
-            while (!process.WaitForExit(250))
+            while (!process.WaitForExit(150))
             {
-                if (isClosing)
+                if (isClosing || cancellationToken.IsCancellationRequested)
                 {
                     try { process.Kill(true); } catch { }
                     throw new OperationCanceledException("Đã hủy thao tác đếm trang PDF.");
@@ -1690,22 +1763,33 @@ public partial class MainForm : Form
         return fallbackPageCount;
     }
 
-    private void WritePdfPageRange(string inputPath, string outputPath, int startPage, int endPage)
+    private void WritePdfPageRange(string inputPath, string outputPath, int startPage, int endPage, CancellationToken cancellationToken = default)
     {
         try { if (System.IO.File.Exists(outputPath)) System.IO.File.Delete(outputPath); } catch { }
 
-        try
+        var qpdfPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Tools", "qpdf.exe");
+        if (System.IO.File.Exists(qpdfPath))
         {
-            using var gsApi = new GhostscriptAPI();
-            gsApi.SplitPdfByPageRange(inputPath, outputPath, startPage, endPage);
+            try
+            {
+                // Lossless page-range extraction preserves JBIG2/MRC/JPEG2000 streams without re-encoding
+                string qpdfArgs = $"--empty --pages \"{inputPath}\" {startPage}-{endPage} -- \"{outputPath}\"";
+                ProcessRunner.RunOrThrow(qpdfPath, qpdfArgs, $"qpdf split {startPage}-{endPage}", null, cancellationToken);
+                if (GetFileSize(outputPath) > 0)
+                {
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                LogMessage($"qpdf không tách được trang {startPage}-{endPage} ({ex.Message}). Dùng Ghostscript fallback...");
+            }
         }
-        catch (GhostscriptException gsEx)
-        {
-            LogMessage($"Ghostscript API không chia được trang {startPage}-{endPage}: {gsEx.Message}. Dùng process fallback...");
-            var ghostscriptPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ghostscript", "gswin64c.exe");
-            var arguments = $"-sDEVICE=pdfwrite -dNOPAUSE -dBATCH -dFirstPage={startPage} -dLastPage={endPage} -sOutputFile=\"{outputPath}\" \"{inputPath}\"";
-            RunProcessOrThrow(ghostscriptPath, arguments, $"Ghostscript split {startPage}-{endPage}");
-        }
+
+        var ghostscriptPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Ghostscript", "gswin64c.exe");
+        var arguments = $"-sDEVICE=pdfwrite -dNOPAUSE -dBATCH -dFirstPage={startPage} -dLastPage={endPage} -sOutputFile=\"{outputPath}\" \"{inputPath}\"";
+        ProcessRunner.RunOrThrow(ghostscriptPath, arguments, $"Ghostscript split {startPage}-{endPage}", null, cancellationToken);
 
         if (GetFileSize(outputPath) <= 0)
         {
